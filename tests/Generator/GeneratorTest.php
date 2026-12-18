@@ -127,7 +127,7 @@ final class GeneratorTest extends TestCase
 
     private function assertNoLeaks(string $root): void
     {
-        $needles = ['msp3DeliverySkeleton', 'Msp3DeliverySkeleton', 'SkeletonDelivery', 'msp3deliveryskeleton'];
+        $needles = Msp3DeliverySkeletonGenerator::LEAK_NEEDLES;
         foreach (['core', '_build', 'assets'] as $dir) {
             $path = $root . '/' . $dir;
             if (!is_dir($path)) {

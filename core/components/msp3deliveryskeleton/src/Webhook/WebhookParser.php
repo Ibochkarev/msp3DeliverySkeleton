@@ -7,6 +7,7 @@ namespace Ibochkarev\Msp3DeliverySkeleton\Webhook;
 use Ibochkarev\Msp3DeliverySkeleton\Api\Signature;
 use Ibochkarev\Msp3DeliverySkeleton\Service\SafeLogger;
 use Ibochkarev\Msp3DeliverySkeleton\Service\StatusMap;
+use Ibochkarev\Msp3DeliverySkeleton\Service\ScalarValue;
 use MiniShop3\Controllers\Delivery\ShipmentWebhookEvent;
 
 final class WebhookParser
@@ -44,42 +45,32 @@ final class WebhookParser
         }
 
         $orderId = $payload['order_id'] ?? $payload['orderId'] ?? null;
-        $externalId = $payload['external_id'] ?? $payload['id'] ?? null;
-        $tracking = $payload['tracking_number'] ?? $payload['tracking'] ?? null;
-        $eventId = $payload['event_id'] ?? $payload['eventId'] ?? null;
-        $carrier = $payload['carrier'] ?? null;
 
         return new ShipmentWebhookEvent(
             $status,
             is_numeric($orderId) ? (int) $orderId : null,
-            is_scalar($externalId) && (string) $externalId !== '' ? (string) $externalId : null,
-            is_scalar($tracking) && (string) $tracking !== '' ? (string) $tracking : null,
-            is_scalar($eventId) && (string) $eventId !== '' ? (string) $eventId : null,
-            is_scalar($carrier) && (string) $carrier !== '' ? (string) $carrier : null,
+            ScalarValue::stringOrNull($payload['external_id'] ?? $payload['id'] ?? null),
+            ScalarValue::stringOrNull($payload['tracking_number'] ?? $payload['tracking'] ?? null),
+            ScalarValue::stringOrNull($payload['event_id'] ?? $payload['eventId'] ?? null),
+            ScalarValue::stringOrNull($payload['carrier'] ?? null),
             $this->safePayload($payload),
         );
     }
 
     /**
      * @param array<string, mixed> $payload
-     * @return array<string, scalar|null>
+     * @return array<string, string>
      */
     private function safePayload(array $payload): array
     {
-        $allowed = ['label_url', 'carrier'];
         $clean = [];
-        foreach ($allowed as $key) {
-            if (!array_key_exists($key, $payload) || !is_scalar($payload[$key])) {
-                continue;
-            }
-            $value = (string) $payload[$key];
-            if ($key === 'label_url') {
-                $scheme = parse_url($value, PHP_URL_SCHEME);
-                if (!in_array($scheme, ['http', 'https'], true)) {
-                    continue;
-                }
-            }
-            $clean[$key] = $value;
+        $labelUrl = ScalarValue::httpUrl($payload['label_url'] ?? null);
+        if ($labelUrl !== null) {
+            $clean['label_url'] = $labelUrl;
+        }
+        $carrier = ScalarValue::stringOrNull($payload['carrier'] ?? null);
+        if ($carrier !== null) {
+            $clean['carrier'] = $carrier;
         }
 
         return $clean;

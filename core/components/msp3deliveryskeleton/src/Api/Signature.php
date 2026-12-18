@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace Ibochkarev\Msp3DeliverySkeleton\Api;
 
 use Ibochkarev\Msp3DeliverySkeleton\Service\Settings;
+// INIT:webhook:begin
 use MiniShop3\Services\Shipment\ShipmentWebhookHmac;
+
+// INIT:webhook:end
 
 /**
  * PROVIDER: authentication. Replace Bearer with API key, Basic, HMAC or custom headers.
@@ -36,13 +39,20 @@ final class Signature
         return $headers;
     }
 
+    // INIT:webhook:begin
     /**
      * @param array<string, string> $headers
      */
     public function verifyWebhook(string $rawBody, array $headers): bool
     {
-        // PROVIDER: webhook signature
-        $signature = $headers['x-signature'] ?? $headers['x-hub-signature'] ?? '';
+        // PROVIDER: webhook signature. Add a timestamp/replay check if the carrier sends one.
+        $signature = trim($headers['x-signature'] ?? $headers['x-hub-signature'] ?? '');
+        foreach (['sha256=', 'sha1='] as $prefix) {
+            if (str_starts_with($signature, $prefix)) {
+                $signature = substr($signature, strlen($prefix));
+                break;
+            }
+        }
         $secret = $this->settings->secret();
         if ($secret === '' || $signature === '') {
             return false;
@@ -50,4 +60,5 @@ final class Signature
 
         return ShipmentWebhookHmac::verify($rawBody, $signature, $secret);
     }
+    // INIT:webhook:end
 }

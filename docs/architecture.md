@@ -1,5 +1,7 @@
 # Архитектура
 
+Назад: [README](../README.md). Смежные страницы: [конфигурация](configuration.md), [вкладка менеджера](manager-tab.md), [установка и сборка](installation.md), [интеграция с MiniShop3](ms3-integration.md).
+
 MiniShop3 хранит заказ, способ доставки и отправление. Пакет ходит во внешний API и возвращает числа и события, которые ядро уже умеет принимать.
 
 ## Слои
@@ -41,7 +43,11 @@ Provider
 - `applyProviderEvent($event, $deliveryId, $provider)`
 - `transition($id, cancelled)`
 
+`create()` сначала заводит локальную строку через lifecycle и только потом идёт в API: отказ плагина или ошибка запроса не оставят отправление, существующее только у перевозчика. После ответа API `applyProviderEvent()` пишет `external_id`, `carrier`, tracking и `meta`; `$provider` берётся из `msDelivery.class` — так же, как это делает webhook.
+
 `eventType` должен быть константой `ShipmentStatus`. Переход `preparing → preparing` ядро разрешает. Так записывается `external_id` сразу после создания.
+
+`sync()` передаёт `providerEventId` вида `sync:{status}:{hash tracking/external_id}`, поэтому новый трек-номер при том же статусе не считается уже обработанным событием.
 
 ## Webhook
 
@@ -69,18 +75,18 @@ Guzzle берётся из ядра MODX 3. Свой composer vendor в transpor
 
 ## Settings и OrderData
 
-`Settings` — pattern, не универсальная схема всех перевозчиков. Добавляйте свои ключи в том же классе.
+`Settings` — pattern, не универсальная схема всех перевозчиков. Добавляйте свои ключи в том же классе. Ключи и приоритет источников: [configuration.md](configuration.md).
 
 `OrderData` собирает адрес, товары, вес, суммы и комментарий из `msOrder`, `Address`, `Products`. Квартира в MiniShop3 называется `room`. Габаритов в схеме товара нет: `getDimensions()` читает `options` или возвращает `null`.
 
+Публичные геттеры `OrderData`: `getOrder()`, `getAddress()`, `getProducts()`, `getWeight()`, `getQuantity()`, `getDimensions()`, `getCartCost()`, `getTotal()`, `getDeliveryId()`, `getPaymentId()`, `getPhone()`, `getEmail()`, `getCountry()`, `getRegion()`, `getCity()`, `getStreet()`, `getBuilding()`, `getRoom()`, `getIndex()`, `getComment()`.
+
+Утилиты: `Settings::maskSecret()`, `SafeLogger::redact()`, `ScalarValue::stringOrNull()` и `ScalarValue::httpUrl()`.
+
 ## Manager
 
-Фрагмент `core/config/ms3.routes.d/manager/50-*.php` подключает `routes.manager.php`. Handler проверяет mgr-сессию (`AuthMiddleware`) и права `msorder_save` / `msorder_view`. Ответ — whitelist `ShipmentPublicDto` плюс `external_id` и `label_url`.
-
-Вкладка ядра `ms3_shipment` остаётся как есть.
+Фрагмент `core/config/ms3.routes.d/manager/50-*.php` подключает `routes.manager.php`. Handler проверяет mgr-сессию и права `msorder_*`, ответ ограничен whitelist. Вкладка ядра `ms3_shipment` остаётся как есть. Детали: [manager-tab.md](manager-tab.md).
 
 ## Build
 
-`_build/build.php` собирает category, plugin `OnMODXInit`, system settings, file vehicles и resolvers. Resolver доставки создаёт неактивный `msDelivery` с FQCN handler. Если FQCN длиннее колонки `class`, resolver пишет ошибку в лог и строку не создаёт.
-
-При `encrypt => true` (дефолт) категория уходит в `EncryptedVehicle`. Ключ берётся у modstore.pro. Resolver [`resolve.encryption.php`](../_build/resolvers/resolve.encryption.php) грузит класс на install/upgrade/uninstall. Локально: `ENCRYPT=0 php _build/build.php` или `php bin/init.php --no-encrypt`.
+`_build/build.php` собирает category, plugin `OnMODXInit`, system settings, file vehicles и resolvers. Resolver доставки создаёт неактивный `msDelivery` с FQCN handler. При `encrypt => true` категория уходит в `EncryptedVehicle`. Подробности: [installation.md](installation.md).

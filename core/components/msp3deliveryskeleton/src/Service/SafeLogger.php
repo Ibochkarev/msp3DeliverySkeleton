@@ -9,11 +9,8 @@ use MODX\Revolution\modX;
 final class SafeLogger
 {
     private const SECRET_KEYS = [
-        'api_key',
+        ...Settings::SECRET_KEYS,
         'apikey',
-        'secret',
-        'secret_key',
-        'webhook_secret',
         'password',
         'token',
         'authorization',
@@ -29,6 +26,14 @@ final class SafeLogger
         'building',
         'room',
         'index',
+        'city',
+        'region',
+        'country',
+        'metro',
+        'entrance',
+        'floor',
+        'first_name',
+        'last_name',
     ];
 
     /** @var list<string> */

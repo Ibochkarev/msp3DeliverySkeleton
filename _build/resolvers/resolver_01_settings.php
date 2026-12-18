@@ -1,7 +1,10 @@
 <?php
 
 /**
- * Resolver: create msp3deliveryskeleton system settings and namespace.
+ * Resolver: create msp3deliveryskeleton namespace.
+ *
+ * System settings are packaged as vehicles by _build/build.php from
+ * _build/elements/settings.php; this resolver does not duplicate them.
  */
 
 use xPDO\Transport\xPDOTransport;
@@ -33,25 +36,6 @@ if (!$ns) {
     $ns->set('path', '{core_path}components/msp3deliveryskeleton/');
     $ns->set('assets_path', '{assets_path}components/msp3deliveryskeleton/');
     $ns->save();
-}
-
-$settings = [
-    ['key' => 'msp3deliveryskeleton_api_url', 'value' => '', 'xtype' => 'textfield', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-    ['key' => 'msp3deliveryskeleton_api_key', 'value' => '', 'xtype' => 'text-password', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-    ['key' => 'msp3deliveryskeleton_account', 'value' => '', 'xtype' => 'textfield', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-    ['key' => 'msp3deliveryskeleton_secret', 'value' => '', 'xtype' => 'text-password', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-    ['key' => 'msp3deliveryskeleton_test_mode', 'value' => true, 'xtype' => 'combo-boolean', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-    ['key' => 'msp3deliveryskeleton_timeout', 'value' => 10, 'xtype' => 'numberfield', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-    ['key' => 'msp3deliveryskeleton_debug', 'value' => false, 'xtype' => 'combo-boolean', 'namespace' => 'msp3deliveryskeleton', 'area' => 'msp3deliveryskeleton'],
-];
-
-foreach ($settings as $def) {
-    if ($modx->getObject('modSystemSetting', ['key' => $def['key']])) {
-        continue;
-    }
-    $obj = $modx->newObject('modSystemSetting');
-    $obj->fromArray($def, '', true, true);
-    $obj->save();
 }
 
 return true;

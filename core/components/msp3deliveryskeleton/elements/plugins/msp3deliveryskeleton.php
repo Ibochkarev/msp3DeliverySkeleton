@@ -56,7 +56,14 @@ $assetsUrl = $modx->getOption(
     $modx->getOption('assets_url') . 'components/msp3deliveryskeleton/'
 );
 $modx->lexicon->load('msp3deliveryskeleton:default');
-$connectorUrl = $modx->getOption('connector_url', null, $modx->getOption('assets_url') . 'components/minishop3/connector.php');
+$connectorUrl = $modx->getOption('assets_url') . 'components/minishop3/connector.php';
+if ($modx->services->has('ms3')) {
+    $ms3 = $modx->services->get('ms3');
+    $ms3Connector = is_object($ms3) ? ($ms3->config['connector_url'] ?? '') : '';
+    if (is_string($ms3Connector) && $ms3Connector !== '') {
+        $connectorUrl = $ms3Connector;
+    }
+}
 
 $config = [
     'assetsUrl' => $assetsUrl,

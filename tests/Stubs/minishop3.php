@@ -42,6 +42,7 @@ namespace MiniShop3\Controllers\Delivery {
     use MiniShop3\Model\msDelivery;
     use MiniShop3\Model\msOrder;
     use MiniShop3\Services\Order\OrderCostEngine;
+    use MiniShop3\Services\Order\OrderService;
     use MODX\Revolution\modX;
 
     interface DeliveryProviderInterface
@@ -83,11 +84,14 @@ namespace MiniShop3\Controllers\Delivery {
 
         public function getCost(msOrder $order, msDelivery $delivery, float $cost): float
         {
+            // Mirrors MiniShop3 1.15: weight comes from the order products, not the cart.
+            $orderWeight = OrderService::aggregateProductsTotals($order->getMany('Products'))['weight'];
+
             return OrderCostEngine::calculateDefaultDeliveryCost(
                 $this->modx,
                 $delivery,
                 $cost,
-                (float) $order->get('weight')
+                $orderWeight
             );
         }
     }
@@ -189,6 +193,28 @@ namespace MiniShop3\Services\Order {
             return round($price + $weightPrice * $orderWeight, 6);
         }
     }
+
+    final class OrderService
+    {
+        /**
+         * @param iterable<object> $products
+         * @return array{cart_cost: float, weight: float}
+         */
+        public static function aggregateProductsTotals(iterable $products): array
+        {
+            $cartCost = 0.0;
+            $weight = 0.0;
+            foreach ($products as $product) {
+                $cartCost += (float) $product->get('cost');
+                $weight += (float) $product->get('weight') * (int) $product->get('count');
+            }
+
+            return [
+                'cart_cost' => round($cartCost, 6),
+                'weight' => round($weight, 6),
+            ];
+        }
+    }
 }
 
 namespace MiniShop3\Services\Shipment {
@@ -269,6 +295,42 @@ namespace MiniShop3\Services\Shipment {
                 'shipped_at' => $row['shipped_at'] ?? null,
                 'delivered_at' => $row['delivered_at'] ?? null,
             ];
+        }
+    }
+
+    final class ShipmentLifecycleException extends \RuntimeException
+    {
+        public const KIND_INVALID = 'invalid';
+        public const KIND_NOT_FOUND = 'not_found';
+        public const KIND_CONFLICT = 'conflict';
+
+        /**
+         * @param array<string, scalar|null> $placeholders
+         */
+        public function __construct(
+            private readonly string $lexiconKey,
+            private readonly array $placeholders = [],
+            private readonly string $kind = self::KIND_INVALID,
+        ) {
+            parent::__construct($lexiconKey);
+        }
+
+        public function getLexiconKey(): string
+        {
+            return $this->lexiconKey;
+        }
+
+        /**
+         * @return array<string, scalar|null>
+         */
+        public function getPlaceholders(): array
+        {
+            return $this->placeholders;
+        }
+
+        public function getKind(): string
+        {
+            return $this->kind;
         }
     }
 
@@ -421,6 +483,17 @@ namespace MiniShop3\Router {
 }
 
 namespace MODX\Revolution {
+    final class Lexicon
+    {
+        /**
+         * @param string|list<string> $topics
+         */
+        public function load(string|array $topics = []): void
+        {
+            unset($topics);
+        }
+    }
+
     final class ServiceBag
     {
         /** @var array<string, object> */
@@ -449,6 +522,7 @@ namespace MODX\Revolution {
         public const LOG_LEVEL_DEBUG = 3;
 
         public ServiceBag $services;
+        public Lexicon $lexicon;
         /** @var list<string> */
         public array $logs = [];
         /** @var array<string, object> */
@@ -461,6 +535,7 @@ namespace MODX\Revolution {
         public function __construct()
         {
             $this->services = new ServiceBag();
+            $this->lexicon = new Lexicon();
         }
 
         public function getOption(string $key, mixed $options = null, mixed $default = null): mixed
@@ -468,6 +543,16 @@ namespace MODX\Revolution {
             unset($options);
 
             return $this->options[$key] ?? $default;
+        }
+
+        /**
+         * @param array<string, scalar|null> $params
+         */
+        public function lexicon(string $key, array $params = [], string $language = ''): string
+        {
+            unset($params, $language);
+
+            return $key;
         }
 
         public function log(int $level, string $message): void

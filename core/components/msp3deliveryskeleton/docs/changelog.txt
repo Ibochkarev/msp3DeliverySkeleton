@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1-beta] - 2026-12-18
+
+### Changed
+
+- Набор документации разделён: `installation`, `configuration`, `architecture`, `provider-porting`, `manager-tab`, `ms3-integration`, `troubleshooting`, `contributing`; `CHECKLIST.md` вошёл в `contributing.md`.
+- Системные настройки больше не создаёт resolver: они упаковываются vehicle'ами из `_build/elements/settings.php`, resolver создаёт только namespace.
+
+### Fixed
+
+- Вкладка менеджера рендерится render-функцией: import map VueTools отдаёт runtime-only сборку Vue без компилятора шаблонов.
+- Вкладка менеджера предварительно регистрируется через `window.MS3OrderTabsRegistry.pendingTabs`, если бандл заказа MiniShop3 загружается позже.
+- Вкладка читает ответ коннектора из `object` (MODX processor envelope), а не из `data`.
+- Запросы вкладки идут в коннектор MiniShop3 (`ms3.config.connector_url`), токен передаётся как `HTTP_MODAUTH`.
+- GET-роут вкладки проверяет, что способ доставки заказа принадлежит пакету.
+- Действия менеджера отдают `ShipmentLifecycleException` как HTTP 400/404/409 вместо общего 500; проверяют настроенность провайдера и не отдают 401/403 перевозчика как ошибку сессии MODX.
+- `create()` резервирует локальное отправление до запроса к API, не пересоздаёт закрытые отправления (с external_id и без) и передаёт в lifecycle реальный класс доставки; `sync()` включает tracking в `providerEventId`.
+- `ShipmentResponse::carrier` доходит до `ShipmentWebhookEvent`.
+- `Settings::secret()` проверяет все ключи свойств до системных настроек: системный `secret` больше не перекрывает свойство `secret_key`.
+- `ApiClient` сначала берёт PSR-18 клиент из `$modx->services`.
+- Webhook: у подписи снимается префикс `sha256=`/`sha1=`.
+- `EncryptedVehicle`: строгий `base64_decode` и проверка минимальной длины перед расшифровкой.
+- `SafeLogger`: список секретов общий с `Settings`, в PII добавлены поля адреса и имя.
+- `Generator`: удалён недостижимый флаг `skip-cleanup`; после init из `phpstan.neon` убирается путь `bin`.
+- Стаб `Delivery::getCost()` считает вес по товарам заказа, как MiniShop3 1.15.
+- Документация закреплена на MiniShop3 1.15.0-beta1: регистрация вкладки, конверт коннектора, статический `isEnabled(modX $modx)`, URL webhook через `?route=`.
+
 ## [1.0.0-beta] - 2026-09-28
 
 Первый публичный релиз образца msp3DeliverySkeleton для MODX 3 и MiniShop3.

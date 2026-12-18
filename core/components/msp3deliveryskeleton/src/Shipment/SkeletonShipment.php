@@ -11,13 +11,23 @@ use Ibochkarev\Msp3DeliverySkeleton\Exception\DeliveryException;
 use Ibochkarev\Msp3DeliverySkeleton\Service\OrderData;
 use Ibochkarev\Msp3DeliverySkeleton\Service\SafeLogger;
 use Ibochkarev\Msp3DeliverySkeleton\Service\StatusMap;
+use Ibochkarev\Msp3DeliverySkeleton\Service\ScalarValue;
 use MiniShop3\Controllers\Delivery\ShipmentWebhookEvent;
+use MiniShop3\Model\msDelivery;
 use MiniShop3\Model\msOrder;
+use MiniShop3\Services\Shipment\ShipmentLifecycleException;
 use MiniShop3\Services\Shipment\ShipmentLifecycleService;
 use MiniShop3\Services\Shipment\ShipmentStatus;
 
 final class SkeletonShipment
 {
+    /** Statuses after which the same shipment must not be re-created. */
+    private const CLOSED_STATUSES = [
+        ShipmentStatus::CANCELLED,
+        ShipmentStatus::FAILED,
+        ShipmentStatus::RETURNED,
+    ];
+
     public function __construct(
         private readonly ApiClient $api,
         private readonly ShipmentLifecycleService $lifecycle,
@@ -33,9 +43,16 @@ final class SkeletonShipment
     {
         $orderId = (int) $order->get('id');
         $existing = $this->lifecycle->findByOrderId($orderId);
+        if (is_array($existing) && in_array($existing['status'] ?? '', self::CLOSED_STATUSES, true)) {
+            throw new DeliveryException('Shipment is closed and cannot be re-created', 409);
+        }
         if (is_array($existing) && $this->nonEmpty($existing['external_id'] ?? null)) {
             return $existing;
         }
+
+        // Claim the local row before the provider call: a plugin veto or API error
+        // must not leave a shipment that exists only on the carrier side.
+        $this->lifecycle->create($orderId);
 
         $data = OrderData::fromOrder($order);
         $headers = [];
@@ -45,16 +62,23 @@ final class SkeletonShipment
         $response = $this->api->post('/shipments', $this->buildCreateRequest($data), $headers);
         $mapped = $this->mapCreateResponse($response);
 
-        return $this->lifecycle->applyProviderEvent(
-            $this->event(
-                ShipmentStatus::PREPARING,
-                $order,
-                $mapped,
-                'create:' . $mapped->externalId
-            ),
-            (int) $order->get('delivery_id'),
-            SkeletonDelivery::class
-        );
+        try {
+            return $this->lifecycle->applyProviderEvent(
+                $this->event(
+                    $mapped->status ?? ShipmentStatus::PREPARING,
+                    $order,
+                    $mapped,
+                    'create:' . $mapped->externalId
+                ),
+                (int) $order->get('delivery_id'),
+                $this->provider($order)
+            );
+        } catch (ShipmentLifecycleException $exception) {
+            $this->logger->error('Provider shipment created but lifecycle update failed', [
+                'external_id' => $mapped->externalId,
+            ]);
+            throw new DeliveryException('Provider shipment created, local update failed', 502, null, null, $exception);
+        }
     }
 
     /**
@@ -83,16 +107,19 @@ final class SkeletonShipment
             throw new DeliveryException('Shipment has no external_id');
         }
         $response = $this->api->get('/shipments/' . rawurlencode($externalId));
-        $mapped = $this->mapStatusResponse($response);
+        $mapped = $this->mapResponse($response, '');
         $status = $mapped->status;
         if ($status === null) {
             throw new DeliveryException('Unknown provider status', $response->status(), null, $response->requestId());
         }
+        // Include tracking in the event id: the same status with new tracking must
+        // not be treated as an already processed event by the lifecycle.
+        $eventId = 'sync:' . $status . ':' . substr(sha1(implode('|', [$mapped->externalId, (string) $mapped->trackingNumber])), 0, 12);
 
         return $this->lifecycle->applyProviderEvent(
-            $this->event($status, $order, $mapped, 'sync:' . $status),
+            $this->event($status, $order, $mapped, $eventId),
             (int) $order->get('delivery_id'),
-            SkeletonDelivery::class
+            $this->provider($order)
         );
     }
 
@@ -117,44 +144,26 @@ final class SkeletonShipment
 
     private function mapCreateResponse(ApiResponse $response): ShipmentResponse
     {
-        $json = $response->json();
-        $externalId = $json['id'] ?? $json['external_id'] ?? null;
-        if (!is_scalar($externalId) || (string) $externalId === '') {
+        $mapped = $this->mapResponse($response, ShipmentStatus::PREPARING);
+        if ($mapped->externalId === '') {
             throw new DeliveryException('Provider shipment id missing', $response->status(), null, $response->requestId());
         }
 
-        return new ShipmentResponse(
-            (string) $externalId,
-            $this->stringOrNull($json['tracking_number'] ?? $json['tracking'] ?? null),
-            $this->statusMap->map((string) ($json['status'] ?? ShipmentStatus::PREPARING)),
-            $this->safeUrl($json['label_url'] ?? $json['label'] ?? null),
-        );
+        return $mapped;
     }
 
-    private function mapStatusResponse(ApiResponse $response): ShipmentResponse
+    private function mapResponse(ApiResponse $response, string $defaultStatus): ShipmentResponse
     {
         $json = $response->json();
 
         return new ShipmentResponse(
             (string) ($json['id'] ?? $json['external_id'] ?? ''),
-            $this->stringOrNull($json['tracking_number'] ?? $json['tracking'] ?? null),
-            $this->statusMap->map((string) ($json['status'] ?? '')),
-            $this->safeUrl($json['label_url'] ?? $json['label'] ?? null),
+            ScalarValue::stringOrNull($json['tracking_number'] ?? $json['tracking'] ?? null),
+            $this->statusMap->map((string) ($json['status'] ?? $defaultStatus)),
+            ScalarValue::httpUrl($json['label_url'] ?? $json['label'] ?? null),
+            [],
+            ScalarValue::stringOrNull($json['carrier'] ?? null),
         );
-    }
-
-    private function safeUrl(mixed $value): ?string
-    {
-        $url = $this->stringOrNull($value);
-        if ($url === null) {
-            return null;
-        }
-        $scheme = parse_url($url, PHP_URL_SCHEME);
-        if (!in_array($scheme, ['http', 'https'], true)) {
-            return null;
-        }
-
-        return $url;
     }
 
     /**
@@ -197,7 +206,7 @@ final class SkeletonShipment
             $mapped->externalId !== '' ? $mapped->externalId : null,
             $mapped->trackingNumber,
             $eventId,
-            null,
+            $mapped->carrier,
             $this->metaFrom($mapped),
         );
     }
@@ -207,8 +216,14 @@ final class SkeletonShipment
         return is_string($value) && $value !== '';
     }
 
-    private function stringOrNull(mixed $value): ?string
+    /**
+     * Same value the lifecycle stores in the shipment `provider` column.
+     */
+    private function provider(msOrder $order): string
     {
-        return is_scalar($value) && (string) $value !== '' ? (string) $value : null;
+        $delivery = $order->getOne('Delivery');
+        $class = $delivery instanceof msDelivery ? $delivery->get('class') : null;
+
+        return is_string($class) && $class !== '' ? $class : SkeletonDelivery::class;
     }
 }

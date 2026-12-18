@@ -49,4 +49,13 @@ final class SettingsTest extends TestCase
         self::assertSame('https://from-setting.test', $settings->apiUrl());
         self::assertTrue($settings->isConfigured());
     }
+
+    public function testSecretPrefersAnyPropertyKeyOverSystemSettings(): void
+    {
+        $modx = new \MODX\Revolution\modX();
+        $modx->options['msp3deliveryskeleton_secret'] = 'system-secret';
+        $delivery = new msDelivery(['properties' => ['secret_key' => 'property-secret']]);
+        $settings = Settings::fromDelivery($delivery, $modx);
+        self::assertSame('property-secret', $settings->secret());
+    }
 }

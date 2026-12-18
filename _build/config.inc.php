@@ -22,7 +22,7 @@ if ($encrypt === false || $encrypt === '') {
 return [
     'name' => 'msp3DeliverySkeleton',
     'name_lower' => 'msp3deliveryskeleton',
-    'version' => '1.0.0',
+    'version' => '1.0.1',
     'release' => 'beta',
     'install' => false,
     'update' => [

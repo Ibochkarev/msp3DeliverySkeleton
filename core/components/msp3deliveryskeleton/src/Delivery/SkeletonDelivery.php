@@ -66,14 +66,11 @@ implements
                 'provider_code' => $exception->providerCode,
                 'request_id' => $exception->requestId,
             ]);
-
-            return parent::getCost($order, $delivery, $cost);
-        } catch (\Throwable $exception) {
-            unset($exception);
+        } catch (\Throwable) {
             $logger->error('Cost calculation failed');
-
-            return parent::getCost($order, $delivery, $cost);
         }
+
+        return parent::getCost($order, $delivery, $cost);
     }
 
     /**

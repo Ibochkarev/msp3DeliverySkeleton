@@ -12,7 +12,7 @@ use MODX\Revolution\modX;
  */
 final class Settings
 {
-    private const SECRET_KEYS = ['api_key', 'secret', 'secret_key', 'webhook_secret'];
+    public const SECRET_KEYS = ['api_key', 'secret', 'secret_key', 'webhook_secret'];
 
     /**
      * @param array<string, scalar|null> $overrides
@@ -46,10 +46,19 @@ final class Settings
 
     public function secret(): string
     {
+        // Same property keys as MiniShop3 ShipmentWebhookHmac::secretFrom(), plus system settings.
+        // Properties are checked across all keys before system settings, so a system
+        // `secret` cannot shadow a property `secret_key`.
         foreach (['secret', 'secret_key', 'webhook_secret'] as $key) {
-            $secret = $this->string($key);
-            if ($secret !== '') {
-                return $secret;
+            $value = $this->raw($key);
+            if ($value !== null && (string) $value !== '') {
+                return trim((string) $value);
+            }
+        }
+        foreach (['secret', 'secret_key', 'webhook_secret'] as $key) {
+            $value = $this->system($key);
+            if ($value !== '') {
+                return $value;
             }
         }
 
@@ -121,14 +130,19 @@ final class Settings
     {
         $value = $this->raw($key);
         if ($value === null) {
-            if ($this->modx instanceof modX) {
-                return trim((string) $this->modx->getOption('msp3deliveryskeleton_' . $key, null, $default));
-            }
-
-            return $default;
+            return $this->system($key, $default);
         }
 
         return trim((string) $value);
+    }
+
+    private function system(string $key, string $default = ''): string
+    {
+        if (!$this->modx instanceof modX) {
+            return $default;
+        }
+
+        return trim((string) $this->modx->getOption('msp3deliveryskeleton_' . $key, null, $default));
     }
 
     private function bool(string $key, bool $default): bool

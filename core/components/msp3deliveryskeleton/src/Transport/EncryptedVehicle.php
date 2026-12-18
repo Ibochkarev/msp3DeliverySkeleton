@@ -155,7 +155,10 @@ class EncryptedVehicle extends xPDOObjectVehicle
     protected function decode($string, $key)
     {
         $ivLen = openssl_cipher_iv_length(self::CIPHER);
-        $encoded = base64_decode($string);
+        $encoded = base64_decode((string) $string, true);
+        if (!is_string($encoded) || strlen($encoded) <= $ivLen) {
+            return false;
+        }
 
         $iv = substr($encoded, 0, $ivLen);
         $cipherRaw = substr($encoded, $ivLen);

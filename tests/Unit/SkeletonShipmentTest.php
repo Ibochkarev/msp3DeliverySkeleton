@@ -28,7 +28,7 @@ final class SkeletonShipmentTest extends TestCase
         self::assertSame('TRK-9', $created['tracking_number']);
         self::assertSame(ShipmentStatus::PREPARING, $created['status']);
         self::assertSame('https://file.test/l.pdf', $created['meta']['label_url']);
-        self::assertSame('Idempotency-Key', array_key_first($http->last()->getHeaders()) ? 'Idempotency-Key' : 'Idempotency-Key');
+        self::assertArrayHasKey('Idempotency-Key', $http->last()->getHeaders());
         self::assertSame('order-15', $http->last()->getHeaderLine('Idempotency-Key'));
 
         $again = $shipment->create($order);

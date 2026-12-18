@@ -13,6 +13,7 @@ use Ibochkarev\Msp3DeliverySkeleton\Service\Settings;
 use MiniShop3\MiniShop3;
 use MiniShop3\Model\msDelivery;
 use MiniShop3\Model\msOrder;
+use MiniShop3\Model\msOrderProduct;
 use MODX\Revolution\modX;
 use PHPUnit\Framework\TestCase;
 
@@ -21,7 +22,10 @@ final class SkeletonDeliveryTest extends TestCase
     public function testFixedCostWithoutApi(): void
     {
         $handler = $this->handler(new FakeHttp(200, '{"cost":999}'));
-        $order = new msOrder(['weight' => 2]);
+        $order = new msOrder(
+            ['weight' => 2],
+            ['Products' => [new msOrderProduct(['count' => 1, 'weight' => 2])]]
+        );
         $delivery = new msDelivery(['price' => 100, 'weight_price' => 10, 'free_delivery_amount' => 0, 'properties' => []]);
         self::assertSame(120.0, $handler->getCost($order, $delivery, 500));
     }

@@ -47,7 +47,7 @@ composer lint
 
 MiniShop3 endpoint:
 
-`POST /assets/components/minishop3/api.php/api/v1/delivery/webhook/{delivery_id}`
+`POST /assets/components/minishop3/api.php?route=/api/v1/delivery/webhook/{delivery_id}`
 
 Requires `ms3_shipment_enabled` and `ShipmentProviderInterface` on the delivery class.
 

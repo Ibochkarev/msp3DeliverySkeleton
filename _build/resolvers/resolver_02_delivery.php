@@ -69,10 +69,15 @@ $delivery->fromArray([
         'secret' => '',
         'test_mode' => true,
         'timeout' => 10,
+        'debug' => false,
     ],
     'free_delivery_amount' => 0,
 ], '', true, true);
-$delivery->save();
+if (!$delivery->save()) {
+    $modx->log(modX::LOG_LEVEL_ERROR, '[msp3DeliverySkeleton] Failed to create msDelivery "Delivery Skeleton"');
+
+    return true;
+}
 $modx->log(modX::LOG_LEVEL_INFO, '[msp3DeliverySkeleton] Created msDelivery "Delivery Skeleton"');
 
 return true;

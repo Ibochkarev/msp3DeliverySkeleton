@@ -5,16 +5,12 @@ declare(strict_types=1);
 namespace Ibochkarev\Msp3DeliverySkeleton\Tests\Unit;
 
 use GuzzleHttp\Psr7\HttpFactory;
-use GuzzleHttp\Psr7\Response;
 use Ibochkarev\Msp3DeliverySkeleton\Api\ApiClient;
 use Ibochkarev\Msp3DeliverySkeleton\Api\Signature;
 use Ibochkarev\Msp3DeliverySkeleton\Exception\DeliveryException;
 use Ibochkarev\Msp3DeliverySkeleton\Service\SafeLogger;
 use Ibochkarev\Msp3DeliverySkeleton\Service\Settings;
 use PHPUnit\Framework\TestCase;
-use Psr\Http\Client\ClientInterface;
-use Psr\Http\Message\RequestInterface;
-use Psr\Http\Message\ResponseInterface;
 
 final class ApiClientTest extends TestCase
 {
@@ -78,37 +74,5 @@ final class ApiClientTest extends TestCase
             $logger ?? new SafeLogger(),
             5
         );
-    }
-}
-
-final class FakeHttp implements ClientInterface
-{
-    /** @var list<RequestInterface> */
-    public array $requests = [];
-    public int $status;
-    public string $body;
-    /** @var array<string, string> */
-    public array $headers;
-
-    /**
-     * @param array<string, string> $headers
-     */
-    public function __construct(int $status, string $body, array $headers = [])
-    {
-        $this->status = $status;
-        $this->body = $body;
-        $this->headers = $headers;
-    }
-
-    public function sendRequest(RequestInterface $request): ResponseInterface
-    {
-        $this->requests[] = $request;
-
-        return new Response($this->status, $this->headers, $this->body);
-    }
-
-    public function last(): RequestInterface
-    {
-        return $this->requests[array_key_last($this->requests)];
     }
 }

@@ -15,6 +15,7 @@ final class ShipmentResponse
         public readonly ?string $status = null,
         public readonly ?string $labelUrl = null,
         public readonly array $meta = [],
+        public readonly ?string $carrier = null,
     ) {
     }
 }

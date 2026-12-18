@@ -1,5 +1,7 @@
 # Как превратить skeleton в службу доставки
 
+Назад: [README](../README.md). Смежные страницы: [установка](installation.md), [конфигурация](configuration.md), [архитектура](architecture.md), [вкладка менеджера](manager-tab.md), [диагностика](troubleshooting.md).
+
 Пример ниже использует `msp3Cdek` только как имя пакета. Код CDEK в репозиторий не кладите.
 
 ## 1. Init
@@ -10,7 +12,7 @@ cd ../msp3Cdek
 php bin/init.php --name=msp3Cdek --provider=Cdek --keep=shipment,webhook
 ```
 
-`--keep=manager` добавляет вкладку заказа и подтягивает shipment.
+`--keep=manager` добавляет вкладку заказа и подтягивает shipment. Все флаги: [installation.md](installation.md).
 
 ## 2. Settings
 
@@ -20,7 +22,9 @@ php bin/init.php --name=msp3Cdek --provider=Cdek --keep=shipment,webhook
 
 `Api/Signature.php`, маркер `// PROVIDER: authentication`.
 
-По умолчанию ставится `Authorization: Bearer {api_key}`. Замените на Basic, HMAC, timestamp или свои заголовки. Для webhook — `// PROVIDER: webhook signature`. Можно вызвать `ShipmentWebhookHmac::verify()`.
+По умолчанию ставится `Authorization: Bearer {api_key}`. Замените на Basic, HMAC, timestamp или свои заголовки. Точка входа: `Signature::apply(array $headers, string $method, string $path, string $body): array`.
+
+Для webhook — `// PROVIDER: webhook signature`, `Signature::verifyWebhook(string $rawBody, array $headers): bool`. Можно вызвать `ShipmentWebhookHmac::verify()`. Префикс `sha256=` у подписи снимается автоматически; добавьте проверку timestamp, если перевозчик её присылает.
 
 ## 4. Расчёт стоимости
 
@@ -62,14 +66,14 @@ protected function mapCostResponse(ApiResponse $response): float
 
 ## 6. Tracking и sync
 
-`CdekShipment::sync()` читает статус, гоняет его через `StatusMap` и вызывает `applyProviderEvent` с `providerEventId = sync:{status}`.
+`CdekShipment::sync()` читает статус, гоняет его через `StatusMap` и вызывает `applyProviderEvent` с `providerEventId = sync:{status}:{hash tracking/external_id}`.
 
 ## 7. Webhook
 
 Стандартный URL MiniShop3:
 
 ```text
-POST /assets/components/minishop3/api.php/api/v1/delivery/webhook/{delivery_id}
+POST /assets/components/minishop3/api.php?route=/api/v1/delivery/webhook/{delivery_id}
 ```
 
 Включите `ms3_shipment_enabled`. Реализуйте `// PROVIDER: parse webhook`. Неизвестный статус верните как `null` — контроллер ответит 400.
@@ -104,10 +108,12 @@ ENCRYPT=0 php _build/build.php
 
 Установите transport в MODX, активируйте способ доставки, проверьте checkout.
 
-## Retry
+## Надёжность
 
-Автоматических бесконечных повторов нет. Если API нестабилен, ограничьте GET двумя-тремя попытками и только на 429/502/503. Таймаут берите из Settings. Создание отправления (POST) не ретрайте: получите дубль на стороне перевозчика.
+### Retry
 
-## Идемпотентность
+Автоматических бесконечных повторов нет. Если API нестабилен, ограничьте GET двумя-тремя попытками и только на 429/502/503. Таймаут берите из Settings: он применяется к клиенту, который создаёт пакет. Создание отправления (POST) не ретрайте: получите дубль на стороне перевозчика.
 
-Точка `// PROVIDER: idempotency`. Skeleton не навязывает конкретный заголовок. Если API его не поддерживает, удалите строку и оставьте проверку `external_id` в `create()`.
+### Идемпотентность
+
+Точка `// PROVIDER: idempotency`. Skeleton ставит `Idempotency-Key: order-{id}`; замените заголовок на принятый у перевозчика или удалите строку, если API его не поддерживает. Повторный `create()` при уже известном `external_id` не бьёт в API, а закрытое отправление (`cancelled`, `failed`, `returned`) пересоздать нельзя — вернётся ошибка 409.

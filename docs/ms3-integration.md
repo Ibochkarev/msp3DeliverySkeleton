@@ -1,6 +1,8 @@
 # MiniShop3 integration
 
-Зафиксировано по исходникам ветки `beta` MiniShop3 **1.14.1-beta2**. Не выдумывайте методы сверх этого списка.
+Назад: [README](../README.md). Смежные страницы: [архитектура](architecture.md), [вкладка менеджера](manager-tab.md), [установка](installation.md).
+
+Зафиксировано по исходникам ветки `beta` MiniShop3 **1.15.0-beta1**. Не выдумывайте методы сверх этого списка.
 
 ## Delivery
 
@@ -64,6 +66,8 @@ Create / cancel / track в интерфейсе нет.
 
 `POST /api/v1/delivery/webhook/{delivery_id}` в `config/routes/web.php`. Token middleware этот префикс не требует.
 
+Полный URL: `{site}/assets/components/minishop3/api.php?route=/api/v1/delivery/webhook/{delivery_id}` — `api.php` читает маршрут из query-параметра `route`.
+
 Поток:
 
 1. `ShipmentLifecycleService::isEnabled()` — иначе 404 (`ms3_shipment_enabled`)
@@ -78,9 +82,11 @@ Create / cancel / track в интерфейсе нет.
 
 `Services/Shipment/ShipmentLifecycleService.php`, DI `ms3_shipment_lifecycle`.
 
-Публичные методы: `isEnabled`, `create(int $orderId, array $meta = [])`, `findByOrderId`, `publicListForOrder`, `setTracking`, `transition`, `applyProviderEvent`.
+Публичные методы: `isEnabled(modX $modx)` (static), `create(int $orderId, array $meta = [])`, `findByOrderId`, `publicListForOrder`, `setTracking`, `transition`, `applyProviderEvent`.
 
-Статусы (`ShipmentStatus`): `preparing`, `shipped`, `in_transit`, `delivered`, `cancelled`, `returned`, `failed`.
+Статусы (`ShipmentStatus`): `preparing`, `shipped`, `in_transit`, `delivered`, `cancelled`, `returned`, `failed`. `ShipmentStatus::all()` возвращает полный список.
+
+`ShipmentLifecycleException` несёт `getKind()` (`invalid`, `not_found`, `conflict`), `getLexiconKey()` и `getPlaceholders()`. `ShipmentPublicDto::fromRow(array $row)` проецирует строку на публичный allowlist.
 
 Разрешённые переходы зашиты в `ALLOWED_TRANSITIONS`. `preparing → preparing` разрешён.
 
@@ -118,6 +124,10 @@ HMAC-справка: `ShipmentWebhookHmac::verify($rawBody, $signature, $secret)
 
 Свои вкладки: `window.MS3OrderTabsRegistry.register({ key, title, type: 'vue', component, position, hideOnCreate })` плюс событие `msOnManagerCustomCssJs` со `page === 'order'`.
 
+Порядок загрузки: бандл `order.min.js` регистрируется через `addVueModule` (`sjscripts`) и исполняется после HTML из `addHtml`. Если скрипт вкладки — модуль из `addHtml`, он успевает раньше и `MS3OrderTabsRegistry` ещё нет. В этом случае заранее создайте шим `window.MS3OrderTabsRegistry = { pendingTabs: [], register(tab) { this.pendingTabs.push(tab) } }`: бандл забирает `pendingTabs` при загрузке.
+
+Ответ коннектора на `MiniShop3\Processors\Api\Router` идёт в MODX-конверте `{ success, message, total, errors, object }`, полезная нагрузка лежит в `object` (не в `data`). Запросы вкладки шлите в `ms3.config.connector_url` (`assets/components/minishop3/connector.php`), токен берите из `ms3.config.token` или `MODx.siteId` и передавайте как `HTTP_MODAUTH`.
+
 ## Заказ, адрес, товары
 
 `msOrder`: `user_id`, `customer_id`, `token`, `uuid`, `cost`, `cart_cost`, `delivery_cost`, `weight`, `status_id`, `delivery_id`, `payment_id`, `order_comment`, `properties`. Связи: `Address`, `Products`, `Delivery`, `Payment`.
@@ -131,7 +141,3 @@ HMAC-справка: `ShipmentWebhookHmac::verify($rawBody, $signature, $secret)
 ## HTTP в MODX 3
 
 `$modx->services` отдаёт PSR-18 `ClientInterface` (Guzzle) и PSR-17 фабрики. Отдельный HTTP-стек в пакете не нужен.
-
-## Версии пакета MiniShop3
-
-`_build/config.inc.php`: version `1.14.1`, release `beta2`. Requires: PHP `>=8.2.0`, MODX `>=3.0.3`.

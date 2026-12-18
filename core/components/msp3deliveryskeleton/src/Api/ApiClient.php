@@ -36,13 +36,15 @@ final class ApiClient
         $signature ??= new Signature($settings);
         $logger ??= new SafeLogger($modx, $settings->debug());
         $timeout = $settings->timeout();
-        if (class_exists(Client::class)) {
-            $http = new Client(['timeout' => $timeout]);
-        } else {
-            $http = $modx->services->get(ClientInterface::class);
-            if (!$http instanceof ClientInterface) {
+        // MODX 3 registers a PSR-18 client in the service container; use it first.
+        $http = $modx->services->has(ClientInterface::class)
+            ? $modx->services->get(ClientInterface::class)
+            : null;
+        if (!$http instanceof ClientInterface) {
+            if (!class_exists(Client::class)) {
                 throw new DeliveryException('HTTP client is not available');
             }
+            $http = new Client(['timeout' => $timeout]);
         }
         $factory = new HttpFactory();
 

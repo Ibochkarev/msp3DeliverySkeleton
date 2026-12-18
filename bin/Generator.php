@@ -5,9 +5,16 @@ declare(strict_types=1);
 final class Msp3DeliverySkeletonGenerator
 {
     public const NAME_PATTERN = '/^msp3[A-Z][A-Za-z0-9]+$/';
-    public const PROVIDER_PATTERN = '/^[A-Z][A-Za-z0-9]+$/';
-    public const VENDOR_PATTERN = '/^[A-Z][A-Za-z0-9]+$/';
+    public const IDENTIFIER_PATTERN = '/^[A-Z][A-Za-z0-9]+$/';
     public const ALLOWED_KEEP = ['shipment', 'webhook', 'manager'];
+    public const LEAK_NEEDLES = [
+        'msp3DeliverySkeleton',
+        'Msp3DeliverySkeleton',
+        'SkeletonDelivery',
+        'SkeletonShipment',
+        'msp3deliveryskeleton',
+        'Ibochkarev\\Msp3DeliverySkeleton',
+    ];
     private const ALLOWED_FLAGS = ['name', 'provider', 'vendor', 'keep', 'skip-checks', 'no-encrypt'];
 
     /**
@@ -49,12 +56,12 @@ final class Msp3DeliverySkeletonGenerator
 
     public static function isValidProvider(string $provider): bool
     {
-        return (bool) preg_match(self::PROVIDER_PATTERN, $provider);
+        return (bool) preg_match(self::IDENTIFIER_PATTERN, $provider);
     }
 
     public static function isValidVendor(string $vendor): bool
     {
-        return (bool) preg_match(self::VENDOR_PATTERN, $vendor);
+        return (bool) preg_match(self::IDENTIFIER_PATTERN, $vendor);
     }
 
     public static function namespaceFromName(string $name): string
@@ -139,17 +146,16 @@ final class Msp3DeliverySkeletonGenerator
             echo "Note: --keep=manager implies --keep=shipment\n";
         }
 
+        $replacements = self::replacements($name, $provider, $vendor);
         $this->removeUnusedModules($keep);
         $this->stripInitBlocks(array_values(array_diff(self::ALLOWED_KEEP, $keep)));
-        $this->replaceTokens(self::replacements($name, $provider, $vendor));
-        $this->renamePaths(self::replacements($name, $provider, $vendor));
+        $this->replaceTokens($replacements);
+        $this->renamePaths($replacements);
         $this->applyNoEncryptFlag();
         $this->writeGeneratedReadme($name, $provider, $vendor, $keep);
 
-        if (empty($this->options['skip-cleanup'])) {
-            $this->cleanupGeneratorFiles();
-            $this->rewritePhpunitConfig();
-        }
+        $this->cleanupGeneratorFiles();
+        $this->rewriteToolConfigs();
 
         $leaks = $this->findLeaks();
         if ($leaks !== []) {
@@ -345,19 +351,25 @@ final class Msp3DeliverySkeletonGenerator
         $this->removePath($this->root . '/tests/Generator');
     }
 
-    private function rewritePhpunitConfig(): void
+    private function rewriteToolConfigs(): void
     {
-        $path = $this->root . '/phpunit.xml';
-        if (!is_file($path)) {
-            return;
+        $phpunit = $this->root . '/phpunit.xml';
+        if (is_file($phpunit)) {
+            $xml = (string) file_get_contents($phpunit);
+            $xml = (string) preg_replace(
+                '#\s*<testsuite name="Generator">.*?</testsuite>#s',
+                '',
+                $xml
+            );
+            file_put_contents($phpunit, $xml);
         }
-        $xml = (string) file_get_contents($path);
-        $xml = (string) preg_replace(
-            '#\s*<testsuite name="Generator">.*?</testsuite>#s',
-            '',
-            $xml
-        );
-        file_put_contents($path, $xml);
+
+        $phpstan = $this->root . '/phpstan.neon';
+        if (is_file($phpstan)) {
+            $neon = (string) file_get_contents($phpstan);
+            $neon = (string) preg_replace('#^\s*- bin\s*$#m', '', $neon);
+            file_put_contents($phpstan, $neon);
+        }
     }
 
     /**
@@ -365,14 +377,7 @@ final class Msp3DeliverySkeletonGenerator
      */
     public function findLeaks(): array
     {
-        $needles = [
-            'msp3DeliverySkeleton',
-            'Msp3DeliverySkeleton',
-            'SkeletonDelivery',
-            'SkeletonShipment',
-            'msp3deliveryskeleton',
-            'Ibochkarev\\Msp3DeliverySkeleton',
-        ];
+        $needles = self::LEAK_NEEDLES;
         $hits = [];
         foreach (['core', '_build', 'assets'] as $dir) {
             $path = $this->root . '/' . $dir;

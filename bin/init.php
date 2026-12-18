@@ -17,9 +17,6 @@ try {
     $opts = Msp3DeliverySkeletonGenerator::parseArgv(is_array($cliArgs) ? $cliArgs : []);
     $generator = new Msp3DeliverySkeletonGenerator($root, $opts);
     exit($generator->run());
-} catch (InvalidArgumentException $exception) {
-    fwrite(STDERR, $exception->getMessage() . "\n");
-    exit(1);
 } catch (Throwable $exception) {
     fwrite(STDERR, $exception->getMessage() . "\n");
     exit(1);

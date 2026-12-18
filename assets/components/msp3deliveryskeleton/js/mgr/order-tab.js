@@ -1,4 +1,4 @@
-import { defineComponent, ref, watch } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 
 function getCfg() {
   return window.msp3DeliverySkeletonConfig || {}
@@ -9,28 +9,53 @@ function t(key, fallback) {
   return typeof value === 'string' && value.trim() !== '' ? value : fallback
 }
 
+function authToken() {
+  if (window.ms3 && window.ms3.config && window.ms3.config.token) {
+    return window.ms3.config.token
+  }
+  if (window.MODx && window.MODx.siteId) {
+    return window.MODx.siteId
+  }
+  return ''
+}
+
 function request(suffix, method) {
   const cfg = getCfg()
   const route = (cfg.routePrefix || '') + suffix
-  const url =
-    cfg.connectorUrl +
-    '?action=' +
-    encodeURIComponent('MiniShop3\\Processors\\Api\\Router') +
-    '&route=' +
-    encodeURIComponent(route)
-  const headers = { Accept: 'application/json' }
-  if (window.MODx && window.MODx.siteId) {
-    headers.modAuth = window.MODx.siteId
+  const params = new URLSearchParams()
+  params.set('action', 'MiniShop3\\Processors\\Api\\Router')
+  params.set('route', route)
+  const token = authToken()
+  if (token) {
+    params.set('HTTP_MODAUTH', token)
   }
+  const connector = cfg.connectorUrl || ''
+  const url = connector + (connector.indexOf('?') === -1 ? '?' : '&') + params.toString()
   return fetch(url, {
     method,
     credentials: 'same-origin',
-    headers,
+    headers: { Accept: 'application/json' },
   }).then(function (res) {
     return res.json()
   })
 }
 
+function unwrap(json) {
+  if (!json || typeof json !== 'object') {
+    return json
+  }
+  // MODX processor envelope: { success, message, total, errors, object }
+  if (json.object !== undefined) {
+    return json.object
+  }
+  if (json.data !== undefined) {
+    return json.data
+  }
+  return json
+}
+
+// The Vue build from the VueTools import map is runtime-only: no template compiler.
+// Keep this component as a render function, never a `template` string.
 const SkeletonShipmentTab = defineComponent({
   name: 'SkeletonShipmentTab',
   props: {
@@ -48,13 +73,14 @@ const SkeletonShipmentTab = defineComponent({
         error.value = (json && json.message) || t('err_generic', 'Request failed')
         return
       }
-      shipment.value = json.data && Object.keys(json.data).length ? json.data : null
+      const payload = unwrap(json)
+      shipment.value = payload && typeof payload === 'object' && Object.keys(payload).length ? payload : null
     }
 
-    function load() {
+    function send(suffix, method) {
       loading.value = true
       error.value = ''
-      request('', 'GET')
+      return request(suffix, method)
         .then(apply)
         .catch(function () {
           error.value = t('err_generic', 'Request failed')
@@ -65,80 +91,129 @@ const SkeletonShipmentTab = defineComponent({
     }
 
     function run(suffix) {
-      loading.value = true
-      error.value = ''
-      request(suffix, 'POST')
-        .then(apply)
-        .catch(function () {
-          error.value = t('err_generic', 'Request failed')
-        })
-        .finally(function () {
-          loading.value = false
-        })
+      return send(suffix, 'POST')
     }
 
-    watch(
-      () => getCfg().routePrefix,
-      function (prefix) {
-        if (prefix) {
-          load()
-        }
-      },
-      { immediate: true }
-    )
+    function row(labelKey, fallback, value) {
+      return h('div', { class: 'msp3-skeleton-tab__row' }, [
+        h('dt', { class: 'msp3-skeleton-tab__label' }, t(labelKey, fallback)),
+        h('dd', { class: 'msp3-skeleton-tab__value' }, value),
+      ])
+    }
 
-    return { loading, error, shipment, load, run, t }
+    function renderList(current) {
+      return h('dl', { class: 'msp3-skeleton-tab__list' }, [
+        row('provider', 'Provider', 'Delivery Skeleton'),
+        row('external_id', 'External ID', current.external_id || '—'),
+        row('tracking', 'Tracking', current.tracking_number || '—'),
+        row('status', 'Status', current.status || '—'),
+        row(
+          'label',
+          'Label',
+          current.label_url
+            ? h(
+                'a',
+                {
+                  class: 'msp3-skeleton-tab__link',
+                  href: current.label_url,
+                  target: '_blank',
+                  rel: 'noopener',
+                },
+                current.label_url
+              )
+            : '—'
+        ),
+      ])
+    }
+
+    function renderActions() {
+      const disabled = loading.value
+      return h('div', { class: 'msp3-skeleton-tab__actions' }, [
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'msp3-skeleton-tab__btn msp3-skeleton-tab__btn--primary',
+            disabled,
+            onClick: function () {
+              run('/create')
+            },
+          },
+          t('create', 'Create')
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'msp3-skeleton-tab__btn',
+            disabled: disabled || !shipment.value,
+            onClick: function () {
+              run('/sync')
+            },
+          },
+          t('sync', 'Sync')
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'msp3-skeleton-tab__btn msp3-skeleton-tab__btn--danger',
+            disabled: disabled || !shipment.value,
+            onClick: function () {
+              run('/cancel')
+            },
+          },
+          t('cancel', 'Cancel')
+        ),
+      ])
+    }
+
+    if (getCfg().routePrefix) {
+      send('', 'GET')
+    }
+
+    return function render() {
+      const children = []
+      if (loading.value) {
+        children.push(h('p', { class: 'msp3-skeleton-tab__status' }, t('loading', 'Loading…')))
+      } else if (error.value) {
+        children.push(h('p', { class: 'msp3-skeleton-tab__error' }, error.value))
+      } else if (!shipment.value) {
+        children.push(h('p', { class: 'msp3-skeleton-tab__empty' }, t('empty', 'No shipment yet.')))
+      } else {
+        children.push(renderList(shipment.value))
+      }
+      children.push(renderActions())
+
+      return h('section', { class: 'msp3-skeleton-tab' }, children)
+    }
   },
-  template: `
-    <section class="msp3-skeleton-tab">
-      <p v-if="loading" class="msp3-skeleton-tab__status">{{ t('loading', 'Loading…') }}</p>
-      <p v-else-if="error" class="msp3-skeleton-tab__error">{{ error }}</p>
-      <p v-else-if="!shipment" class="msp3-skeleton-tab__empty">{{ t('empty', 'No shipment yet.') }}</p>
-      <dl v-else class="msp3-skeleton-tab__list">
-        <div class="msp3-skeleton-tab__row">
-          <dt class="msp3-skeleton-tab__label">{{ t('provider', 'Provider') }}</dt>
-          <dd class="msp3-skeleton-tab__value">Delivery Skeleton</dd>
-        </div>
-        <div class="msp3-skeleton-tab__row">
-          <dt class="msp3-skeleton-tab__label">{{ t('external_id', 'External ID') }}</dt>
-          <dd class="msp3-skeleton-tab__value">{{ shipment.external_id || '—' }}</dd>
-        </div>
-        <div class="msp3-skeleton-tab__row">
-          <dt class="msp3-skeleton-tab__label">{{ t('tracking', 'Tracking') }}</dt>
-          <dd class="msp3-skeleton-tab__value">{{ shipment.tracking_number || '—' }}</dd>
-        </div>
-        <div class="msp3-skeleton-tab__row">
-          <dt class="msp3-skeleton-tab__label">{{ t('status', 'Status') }}</dt>
-          <dd class="msp3-skeleton-tab__value">{{ shipment.status || '—' }}</dd>
-        </div>
-        <div class="msp3-skeleton-tab__row">
-          <dt class="msp3-skeleton-tab__label">{{ t('label', 'Label') }}</dt>
-          <dd class="msp3-skeleton-tab__value">
-            <a v-if="shipment.label_url" class="msp3-skeleton-tab__link" :href="shipment.label_url" target="_blank" rel="noopener">{{ shipment.label_url }}</a>
-            <span v-else>—</span>
-          </dd>
-        </div>
-      </dl>
-      <div class="msp3-skeleton-tab__actions">
-        <button type="button" class="msp3-skeleton-tab__btn msp3-skeleton-tab__btn--primary" :disabled="loading" @click="run('/create')">{{ t('create', 'Create') }}</button>
-        <button type="button" class="msp3-skeleton-tab__btn" :disabled="loading || !shipment" @click="run('/sync')">{{ t('sync', 'Sync') }}</button>
-        <button type="button" class="msp3-skeleton-tab__btn msp3-skeleton-tab__btn--danger" :disabled="loading || !shipment" @click="run('/cancel')">{{ t('cancel', 'Cancel') }}</button>
-      </div>
-    </section>
-  `,
 })
 
-if (window.MS3OrderTabsRegistry && typeof window.MS3OrderTabsRegistry.register === 'function') {
-  window.MS3OrderTabsRegistry.register({
-    key: 'msp3deliveryskeleton',
-    title: t('tab_title', 'Carrier shipment'),
-    type: 'vue',
-    component: SkeletonShipmentTab,
-    position: 10,
-    hideOnCreate: true,
-  })
-} else {
-  window.msp3DeliverySkeletonPendingTab = SkeletonShipmentTab
+const tabConfig = {
+  key: 'msp3deliveryskeleton',
+  title: t('tab_title', 'Carrier shipment'),
+  type: 'vue',
+  component: SkeletonShipmentTab,
+  position: 10,
+  hideOnCreate: true,
+}
+
+// The MiniShop3 order bundle can load after this module. It reads pendingTabs
+// when it replaces window.MS3OrderTabsRegistry, so pre-registration must use
+// that shim instead of a private global.
+if (!window.MS3OrderTabsRegistry) {
+  window.MS3OrderTabsRegistry = {
+    pendingTabs: [],
+    register: function (tab) {
+      this.pendingTabs.push(tab)
+      return true
+    },
+  }
+}
+if (!window.__msp3DeliverySkeletonTabRegistered) {
+  window.__msp3DeliverySkeletonTabRegistered = true
+  window.MS3OrderTabsRegistry.register(tabConfig)
 }
 
 export default SkeletonShipmentTab
